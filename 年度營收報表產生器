@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>年度營收報表產生器 v2</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; }
+        .input-group label { font-size: 0.875rem; color: #4b5563; font-weight: 500; }
+        .input-field { 
+            width: 100%; 
+            padding: 0.5rem; 
+            border: 1px solid #d1d5db; 
+            border-radius: 0.375rem; 
+            font-size: 0.95rem;
+            transition: border-color 0.2s;
+        }
+        .input-field:focus { outline: none; border-color: #2563eb; ring: 2px solid #93c5fd; }
+        
+        /* 針對備註小欄位的樣式優化 */
+        .note-item {
+            background-color: #f3f4f6;
+            padding: 4px;
+            border-radius: 6px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            border: 1px solid #e5e7eb;
+        }
+        .note-input-type { width: 5rem; font-size: 0.9rem; padding: 4px; border: 1px solid #d1d5db; border-radius: 4px; }
+        .note-input-amt { width: 3.5rem; font-size: 0.9rem; padding: 4px; border: 1px solid #d1d5db; border-radius: 4px; text-align: center; }
+        
+        @media (min-width: 1024px) {
+            .note-input-type { width: 5.5rem; }
+            .note-input-amt { width: 4rem; }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen p-2 md:p-8">
+
+    <div class="max-w-7xl mx-auto grid grid-cols-1 xl:grid-cols-2 gap-6">
+        
+        <!-- 左側：輸入區 -->
+        <div class="bg-white rounded-xl shadow-lg p-4 md:p-6 overflow-y-auto max-h-[95vh]">
+            <div class="flex justify-between items-center mb-6">
+                <h1 class="text-xl md:text-2xl font-bold text-gray-800">📊 營收報表資料輸入</h1>
+                <button onclick="fillDemoData()" class="text-sm text-blue-600 hover:text-blue-800 underline font-medium">帶入範例資料</button>
+            </div>
+
+            <!-- 基本設定 -->
+            <div class="grid grid-cols-2 gap-4 mb-6 p-4 bg-blue-50 rounded-lg">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">民國年份</label>
+                    <input type="number" id="rocYear" value="114" class="input-field" oninput="updateReport()">
+                </div>
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-1">報表日期</label>
+                    <input type="text" id="reportDate" value="114/12/31" class="input-field" oninput="updateReport()">
+                </div>
+            </div>
+
+            <!-- 共用選單 (Datalist) -->
+            <datalist id="common-types">
+                <option value="顧問"></option>
+                <option value="租金"></option>
+                <option value="專案"></option>
+            </datalist>
+
+            <!-- 每月營收 -->
+            <div class="space-y-4 mb-8">
+                <h3 class="font-bold text-gray-700 border-b pb-2">每月營收明細</h3>
+                
+                <!-- 標題列 -->
+                <div class="hidden md:grid grid-cols-12 gap-2 text-sm font-bold text-gray-500 mb-1 px-1">
+                    <div class="col-span-1 text-center">月</div>
+                    <div class="col-span-3">營收金額</div>
+                    <div class="col-span-8">備註組合 (項目 + 金額 + 萬)</div>
+                </div>
+                
+                <!-- 生成12個月的輸入框 -->
+                <div id="monthInputs" class="space-y-6 md:space-y-3"></div>
+            </div>
+
+            <!-- 財務損益 -->
+            <div class="space-y-4 mb-8 p-4 bg-green-50 rounded-lg">
+                <h3 class="font-bold text-gray-700 border-b pb-2 border-green-200">財務損益資料</h3>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">實收資本</label>
+                        <input type="number" id="capital" value="24000000" class="input-field" oninput="calculateNAV(); updateReport()">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">股東權益(淨值)</label>
+                        <input type="number" id="equity" value="26973323" class="input-field" oninput="calculateNAV(); updateReport()">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">本期損益</label>
+                        <input type="number" id="profit" value="5038705" class="input-field" oninput="updateReport()">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">每股淨值 (自動計算)</label>
+                        <input type="number" id="nav" step="0.01" value="11.23" class="input-field bg-gray-100" oninput="updateReport()">
+                    </div>
+                </div>
+            </div>
+
+            <!-- 營業稅 -->
+            <div class="space-y-4 p-4 bg-yellow-50 rounded-lg">
+                <h3 class="font-bold text-gray-700 border-b pb-2 border-yellow-200">期末營業稅 (11-12月)</h3>
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">銷項稅額</label>
+                        <input type="number" id="taxOutput" value="62427" class="input-field" oninput="calculateTax(); updateReport()">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">進項稅額</label>
+                        <input type="number" id="taxInput" value="17295" class="input-field" oninput="calculateTax(); updateReport()">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-700">應納稅額</label>
+                        <input type="number" id="taxResult" value="45132" class="input-field bg-gray-100" readonly>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右側：預覽與輸出 -->
+        <div class="flex flex-col h-full sticky top-4">
+            <div class="bg-gray-800 text-white p-4 rounded-t-xl flex justify-between items-center">
+                <h2 class="font-bold text-lg">📄 結果預覽</h2>
+                <button onclick="copyToClipboard()" class="bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded shadow transition flex items-center gap-2 text-sm md:text-base">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 5H6a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2v-1M8 5a2 2 0 002 2h2a2 2 0 002-2M8 5a2 2 0 012-2h2a2 2 0 012 2m0 0h2a2 2 0 012 2v3m2 4H10m0 0l3-3m-3 3l3 3" />
+                    </svg>
+                    複製內容
+                </button>
+            </div>
+            <textarea id="resultArea" class="w-full flex-grow p-6 font-mono text-gray-800 bg-white border-x border-b border-gray-300 rounded-b-xl focus:outline-none shadow-lg text-lg leading-relaxed resize-none h-[600px] xl:h-auto" readonly></textarea>
+            
+            <div class="mt-4 text-center text-gray-500 text-sm">
+                提示：備註的「+」和「萬」會自動產生，您只需選擇項目並填數字。
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 初始化月份輸入框 (升級版)
+        function initMonthInputs() {
+            const container = document.getElementById('monthInputs');
+            container.innerHTML = ''; // Clear existing
+
+            for (let i = 1; i <= 12; i++) {
+                const monthStr = i.toString().padStart(2, '0');
+                const div = document.createElement('div');
+                // RWD: Mobile vertical stack, Desktop grid row
+                div.className = 'grid grid-cols-1 md:grid-cols-12 gap-2 items-start border-b md:border-b-0 pb-4 md:pb-0 border-gray-200';
+                
+                // 3個 Note Slots
+                let noteSlotsHTML = '';
+                for (let j = 0; j < 3; j++) {
+                    noteSlotsHTML += `
+                        <div class="note-item">
+                            <input type="text" list="common-types" id="m${i}_type_${j}" class="note-input-type" placeholder="項目" oninput="updateReport()">
+                            <input type="text" id="m${i}_amt_${j}" class="note-input-amt" placeholder="#" oninput="updateReport()">
+                            <span class="text-xs text-gray-600 font-bold">萬</span>
+                        </div>
+                    `;
+                }
+
+                div.innerHTML = `
+                    <div class="col-span-1 flex items-center md:justify-center md:h-10">
+                        <span class="font-bold text-gray-700 bg-gray-200 rounded px-2 py-1 md:bg-transparent md:p-0">${monthStr}月</span>
+                    </div>
+                    <div class="col-span-3">
+                        <input type="number" id="rev_${i}" class="input-field month-rev" placeholder="營收金額" oninput="updateReport()">
+                    </div>
+                    <div class="col-span-8">
+                        <div class="flex flex-wrap gap-2">
+                            ${noteSlotsHTML}
+                        </div>
+                    </div>
+                `;
+                container.appendChild(div);
+            }
+        }
+
+        // 格式化數字 (加逗號)
+        function formatNumber(num) {
+            if (!num && num !== 0) return '0';
+            return num.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+        }
+
+        // 計算每股淨值
+        function calculateNAV() {
+            const capital = parseFloat(document.getElementById('capital').value) || 0;
+            const equity = parseFloat(document.getElementById('equity').value) || 0;
+            if (capital > 0) {
+                const shares = capital / 10;
+                const nav = equity / shares;
+                document.getElementById('nav').value = nav.toFixed(2);
+            }
+        }
+
+        // 計算營業稅
+        function calculateTax() {
+            const output = parseInt(document.getElementById('taxOutput').value) || 0;
+            const input = parseInt(document.getElementById('taxInput').value) || 0;
+            const result = output - input;
+            document.getElementById('taxResult').value = result;
+        }
+
+        // 更新報表主邏輯
+        function updateReport() {
+            const year = document.getElementById('rocYear').value;
+            let totalRevenue = 0;
+            let monthlyLines = '';
+
+            // 處理1-12月資料
+            for (let i = 1; i <= 12; i++) {
+                const revInput = document.getElementById(`rev_${i}`).value;
+                const rev = parseInt(revInput) || 0;
+                
+                if (revInput !== '') {
+                    totalRevenue += rev;
+                }
+
+                const monthStr = i.toString().padStart(2, '0');
+                
+                // 組合備註
+                let notesParts = [];
+                for(let j=0; j<3; j++) {
+                    const type = document.getElementById(`m${i}_type_${j}`).value.trim();
+                    const amt = document.getElementById(`m${i}_amt_${j}`).value.trim();
+                    if(type || amt) {
+                        // 即使只填了金額或只填了項目，也試著顯示，但通常兩個都要
+                        // 邏輯：有填內容就組合 "項目+金額+萬"
+                        const part = `${type}${amt}萬`;
+                        notesParts.push(part);
+                    }
+                }
+                
+                const noteStr = notesParts.length > 0 ? `(${notesParts.join('+')})` : '';
+                
+                monthlyLines += `${year}/${monthStr}營收${formatNumber(revInput)}${noteStr}\n`;
+            }
+
+            // 財務資料
+            const capital = formatNumber(document.getElementById('capital').value);
+            const equity = formatNumber(document.getElementById('equity').value);
+            const profit = formatNumber(document.getElementById('profit').value);
+            const nav = document.getElementById('nav').value;
+            const reportDate = document.getElementById('reportDate').value;
+
+            // 營業稅
+            const taxOut = formatNumber(document.getElementById('taxOutput').value);
+            const taxIn = formatNumber(document.getElementById('taxInput').value);
+            const taxRes = formatNumber(document.getElementById('taxResult').value);
+
+            const finalOutput = `${year}/01/01-${year}/12/31營業收入總額 : ${formatNumber(totalRevenue)}元
+${monthlyLines}報表日期:${reportDate}
+實收資本              ${capital}元
+股東權益(淨值)   ${equity}元
+本期損益                  ${profit}元
+每股淨值                          ${nav}元
+
+${year}年11-12月營業稅 
+${taxOut}(銷項)-${taxIn}(進項)=${taxRes}元`;
+
+            document.getElementById('resultArea').value = finalOutput;
+        }
+
+        // 複製到剪貼簿
+        function copyToClipboard() {
+            const copyText = document.getElementById("resultArea");
+            copyText.select();
+            copyText.setSelectionRange(0, 99999); 
+            try {
+                document.execCommand('copy');
+                alert("已複製到剪貼簿！");
+            } catch (err) {
+                alert("複製失敗，請手動選取複製");
+            }
+        }
+
+        // 填入範例資料 (使用使用者的真實數據)
+        function fillDemoData() {
+            document.getElementById('rocYear').value = "114";
+            document.getElementById('reportDate').value = "114/12/31";
+            
+            // 定義每個月的備註結構: 陣列 [{t:'顧問', a:'32'}, {t:'租金', a:'36'}, ...]
+            const demoNotes = {
+                1:  [{t:'顧問', a:'32'}, {t:'租金', a:'36'}, {t:'專案', a:'40'}],
+                2:  [{t:'顧問', a:'42'}, {t:'租金', a:'36'}, {t:'專案', a:'116'}],
+                3:  [{t:'顧問', a:'89'}, {t:'租金', a:'36'}],
+                4:  [{t:'顧問', a:'48'}, {t:'租金', a:'34'}],
+                5:  [{t:'顧問', a:'39'}, {t:'租金', a:'36'}],
+                6:  [{t:'顧問', a:'39'}, {t:'租金', a:'30'}, {t:'專案', a:'135'}],
+                7:  [{t:'顧問', a:'30'}, {t:'租金', a:'30'}],
+                8:  [{t:'顧問', a:'30'}, {t:'租金', a:'30'}, {t:'中古家具', a:'71'}], // 測試自訂輸入
+                9:  [{t:'顧問約', a:'30'}, {t:'租金', a:'28.9'}], // 測試約和非整數
+                10: [{t:'顧問約', a:'30'}, {t:'租金', a:'28.9'}],
+                11: [{t:'顧問約', a:'32'}, {t:'租金', a:'28.9'}],
+                12: [{t:'顧問約', a:'35'}, {t:'租金', a:'28.9'}]
+            };
+
+            const demoRevs = [
+                1085193, 1942075, 1245856, 819810, 749189, 2041565, 
+                603520, 1327972, 588776, 590731, 611924, 636598
+            ];
+
+            for(let i=1; i<=12; i++) {
+                // 填營收
+                document.getElementById(`rev_${i}`).value = demoRevs[i-1];
+                
+                // 填備註
+                const notes = demoNotes[i] || [];
+                notes.forEach((item, idx) => {
+                    if(idx < 3) {
+                        document.getElementById(`m${i}_type_${idx}`).value = item.t;
+                        document.getElementById(`m${i}_amt_${idx}`).value = item.a;
+                    }
+                });
+                
+                // 清空該月剩下的欄位 (如果是重按按鈕的話)
+                for(let k=notes.length; k<3; k++) {
+                    document.getElementById(`m${i}_type_${k}`).value = '';
+                    document.getElementById(`m${i}_amt_${k}`).value = '';
+                }
+            }
+
+            document.getElementById('capital').value = 24000000;
+            document.getElementById('equity').value = 26973323;
+            document.getElementById('profit').value = 5038705;
+            document.getElementById('nav').value = 11.23;
+            document.getElementById('taxOutput').value = 62427;
+            document.getElementById('taxInput').value = 17295;
+            
+            calculateTax();
+            updateReport();
+        }
+
+        window.onload = function() {
+            initMonthInputs();
+            fillDemoData(); 
+        };
+    </script>
+</body>
+</html>
